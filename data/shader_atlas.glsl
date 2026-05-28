@@ -317,12 +317,9 @@ void main()
 	{
 		vec3 normal_pixel = texture(u_normal_texture, v_uv).xyz;
 		normal_pixel = normal_pixel * 2.0 - 1.0;
-		N_perturbed = perturbNormal(v_normal, v_world_position, v_uv, normal_pixel);
+		
+        N_perturbed = perturbNormal(v_normal, v_position, v_uv, normal_pixel);
 	}
-
-	out_albedo = color;
-	out_perturbed_normal = vec4(N_perturbed * 0.5 + 0.5, 1.0);
-	out_geometric_normal = vec4(N_geo * 0.5 + 0.5, 1.0);
 
 	float ao = 1.0;
     float roughness = u_roughness_factor;

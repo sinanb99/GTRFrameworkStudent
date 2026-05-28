@@ -459,6 +459,20 @@ void Renderer::renderDeferredAmbientAndDirectional(Camera* camera)
 	shader->setUniform("u_geo_normal_texture", gbuffer_fbo->color_textures[2], 3); // Bind to unit 3
 	shader->setUniform("u_depth_texture", gbuffer_fbo->depth_texture, 2);
 
+	glActiveTexture(GL_TEXTURE0);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+
+	// Force Perturbed Normal/Roughness target sheet out of clamping bounds
+	glActiveTexture(GL_TEXTURE1);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+
+	// Force Geometric Normal/Metalness target sheet out of clamping bounds
+	glActiveTexture(GL_TEXTURE3);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+
 	shader->setUniform("u_inverse_viewprojection", camera->inverse_viewprojection_matrix);
 	shader->setUniform("u_ambient_light", scene->ambient_light);
 	shader->setUniform("u_camera_position", camera->eye);
