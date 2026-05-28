@@ -307,7 +307,16 @@ vec3 perturbNormal(vec3 N, vec3 WP, vec2 uv, vec3 normal_pixel)
 
 void main()
 {
-	vec4 color = u_color * texture(u_texture, v_uv);
+    vec4 albedo_sample = texture(u_texture, v_uv);
+    vec3 albedo_color;
+
+    albedo_color = albedo_sample.rgb;
+
+    albedo_color = pow(albedo_sample.rgb, vec3(2.2));
+
+
+	vec4 color =  vec4(albedo_color, albedo_sample.a) * u_color;
+
 	if (color.a < u_alpha_cutoff) discard;
 
 	vec3 N_geo = normalize(v_normal);
@@ -331,6 +340,9 @@ void main()
         roughness = mr_sample.g;  // G: roughness
         metallic = mr_sample.b;   // B: metalness
     }
+
+    roughness = clamp(roughness, 0.05, 1.0);
+    metallic = clamp(metallic, 0.0, 1.0);
 
     out_albedo = vec4(color.rgb, ao); // Store AO in albedo alpha
     out_perturbed_normal = vec4(N_perturbed * 0.5 + 0.5, roughness); // Store Roughness here
@@ -982,7 +994,17 @@ mat3 cotangent_frame(vec3 N, vec3 p, vec2 uv) {
 void main() {
     // --- Step 1: Resolve Base Material Parameters ---
     vec4 albedo_sample = u_has_texture ? texture(u_texture, v_uv) : vec4(1.0);
-    vec4 albedo = albedo_sample * u_color;
+
+    vec3 albedo_color = albedo_sample.rgb;
+    if (u_has_texture) {
+        // Convert sRGB to Linear space
+        albedo_color = pow(albedo_sample.rgb, vec3(2.2));
+        }
+    else {
+        albedo_color = u_color.rgb;
+    }
+
+    vec4 albedo = vec4(albedo_color, albedo_sample.a * u_color);
     
     float ao = 1.0;
     float roughness = u_roughness_factor;

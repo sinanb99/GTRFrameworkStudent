@@ -413,6 +413,40 @@ void Renderer::renderGBuffer(Camera* camera)
 		//	shader->setUniform("u_has_normal_map", (int)(0));
 		//}
 
+		// Override Albedo/Texture slot (Slot 0)
+		GFX::Texture* albedo_tex = call.material->textures[SCN::eTextureChannel::ALBEDO].texture;
+		if (albedo_tex) {
+			glActiveTexture(GL_TEXTURE0);
+			glBindTexture(GL_TEXTURE_2D, albedo_tex->texture_id);
+			// Generate mipmaps so it scales beautifully at a distance
+			glGenerateMipmap(GL_TEXTURE_2D);
+			// Force linear blending between mipmap levels
+			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+		}
+
+		// Override Normal Map slot (Slot 1)
+		GFX::Texture* normal_tex = call.material->textures[SCN::eTextureChannel::NORMALMAP].texture;
+		if (normal_tex) {
+			glActiveTexture(GL_TEXTURE1);
+			glBindTexture(GL_TEXTURE_2D, normal_tex->texture_id);
+			glGenerateMipmap(GL_TEXTURE_2D);
+			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+		}
+
+		// Override Metallic/Roughness slot (Slot 2)
+		GFX::Texture* mr_tex = call.material->textures[SCN::eTextureChannel::METALLIC_ROUGHNESS].texture;
+		if (mr_tex) {
+			glActiveTexture(GL_TEXTURE2);
+			glBindTexture(GL_TEXTURE_2D, mr_tex->texture_id);
+			glGenerateMipmap(GL_TEXTURE_2D);
+			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+		}
+
+		glActiveTexture(GL_TEXTURE0);
+
 		// Handle two-sided rendering if specified by the material
 		if (call.material->two_sided) glDisable(GL_CULL_FACE);
 		else glEnable(GL_CULL_FACE);
@@ -769,6 +803,42 @@ void Renderer::renderMeshWithMaterial(const Matrix44 model, GFX::Mesh* mesh, SCN
 
 	// 2. Bind the textures FIRST so we don't overwrite texture slot registers
 	material->bind(shader);
+
+
+	// Override Albedo/Texture slot (Slot 0)
+	GFX::Texture* albedo_tex = material->textures[SCN::eTextureChannel::ALBEDO].texture;
+	if (albedo_tex) {
+		glActiveTexture(GL_TEXTURE0);
+		glBindTexture(GL_TEXTURE_2D, albedo_tex->texture_id);
+		// Generate mipmaps so it scales beautifully at a distance
+		glGenerateMipmap(GL_TEXTURE_2D);
+		// Force linear blending between mipmap levels
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+	}
+
+	// Override Normal Map slot (Slot 1)
+	GFX::Texture* normal_tex = material->textures[SCN::eTextureChannel::NORMALMAP].texture;
+	if (normal_tex) {
+		glActiveTexture(GL_TEXTURE1);
+		glBindTexture(GL_TEXTURE_2D, normal_tex->texture_id);
+		glGenerateMipmap(GL_TEXTURE_2D);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+	}
+
+	// Override Metallic/Roughness slot (Slot 2)
+	GFX::Texture* mr_tex = material->textures[SCN::eTextureChannel::METALLIC_ROUGHNESS].texture;
+	if (mr_tex) {
+		glActiveTexture(GL_TEXTURE2);
+		glBindTexture(GL_TEXTURE_2D, mr_tex->texture_id);
+		glGenerateMipmap(GL_TEXTURE_2D);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+	}
+
+	glActiveTexture(GL_TEXTURE0);
+
 
 	// 3. ONLY execute forward lighting/shadow uploads if we are natively inside the standard lighting pass
 	if (shader == GFX::Shader::Get("lighting") || shader == GFX::Shader::Get("lighting_PBR"))
