@@ -468,13 +468,13 @@ void main() {
         vec3 L;
         float attenuation = 1.0;
 
-        if (u_light_types[i] == 0) { // Point Light
+        if (u_light_types[i] == 1) { // Point Light
             L = u_light_positions[i] - WP;
             float distance = length(L);
             L = normalize(L);
             attenuation = 1.0 / (distance * distance + 0.001);
         } 
-        else if (u_light_types[i] == 1) { // Spot Light
+        else if (u_light_types[i] == 2) { // Spot Light
             L = u_light_positions[i] - WP;
             float distance = length(L);
             L = normalize(L);
@@ -486,7 +486,7 @@ void main() {
                 attenuation = 0.0;
             }
         } 
-        else if (u_light_types[i] == 2) { // Directional Light
+        else if (u_light_types[i] == 3) { // Directional Light
             // FIX 1: Ensure direction vector points FROM the surface TO the light source
             L = normalize(u_light_directions[i] * -1.0);
             attenuation = 1.0; 
@@ -497,7 +497,7 @@ void main() {
         // FIX 2: Relax or remove the geometric normal check for directional lights
         // Some frameworks populate out_geo_normal with unperturbed attributes that flip alignment 
         // on flat background/infinite planes, causing NdotL_geo to evaluate to 0.0 and kill the light.
-        float NdotL_geo = (u_light_types[i] == 2) ? 1.0 : max(dot(N_geo, L), 0.0);
+        float NdotL_geo = (u_light_types[i] == 3) ? 1.0 : max(dot(N_geo, L), 0.0);
 
         if (NdotL > 0.0 && NdotL_geo > 0.0) {
             float shadow_factor = 1.0; 
@@ -528,8 +528,12 @@ void main() {
     // Combine Accumulations
     vec3 final_color = ambient + total_direct_lighting;
 
+    vec3 mapped_color = final_color / (final_color + vec3(1.0));
+
+    mapped_color = pow(mapped_color, vec3(1.0 / 2.2));
+
     // Output Final Color
-    FragColor = vec4(final_color, 1.0);
+    FragColor = vec4(mapped_color, 1.0);
 }
 
 \lightvolume.fs
