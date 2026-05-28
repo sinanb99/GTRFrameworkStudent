@@ -97,7 +97,7 @@ Renderer::Renderer(const char* shader_atlas_filename, int width, int height)
 
 	// G-Buffer: color target 0 = albedo, color target 1 = packed normals
 	gbuffer_fbo = new GFX::FBO();
-	gbuffer_fbo->create(width, height, 3, GL_RGBA, GL_UNSIGNED_BYTE, true);
+	gbuffer_fbo->create(width, height, 3, GL_RGBA, GL_FLOAT, true);
 
 	// Light FBO
 	light_fbo = new GFX::FBO();
@@ -387,20 +387,31 @@ void Renderer::renderGBuffer(Camera* camera)
 		shader->setUniform("u_alpha_cutoff",
 			call.material->alpha_mode == SCN::eAlphaMode::MASK ? call.material->alpha_cutoff : 0.001f); //
 
-		// 1. Bind the Albedo (Color) Texture to slot 0
-		GFX::Texture* albedo_tex = call.material->textures[SCN::eTextureChannel::ALBEDO].texture;
-		if (!albedo_tex) albedo_tex = GFX::Texture::getWhiteTexture(); // fallback
-		shader->setUniform("u_texture", albedo_tex, 0);
+		bool has_albedo = call.material->textures[SCN::eTextureChannel::ALBEDO].texture != nullptr;
+		bool has_normal = call.material->textures[SCN::eTextureChannel::NORMALMAP].texture != nullptr;
+		bool has_mr = call.material->textures[SCN::eTextureChannel::METALLIC_ROUGHNESS].texture != nullptr;
 
-		// 2. Bind the Normal Map Texture to slot 1 and flag the shader
-		GFX::Texture* normal_tex = call.material->textures[SCN::eTextureChannel::NORMALMAP].texture;
-		if (normal_tex) {
-			shader->setUniform("u_normal_texture", normal_tex, 1); // Bind normal map to texture unit 1
-			shader->setUniform("u_has_normal_map", (int)1);
-		}
-		else {
-			shader->setUniform("u_has_normal_map", (int)(0));
-		}
+		shader->setUniform("u_has_texture", has_albedo);
+		shader->setUniform("u_has_normal_map", has_normal);
+		shader->setUniform("u_has_metallic_roughness_map", has_mr);
+
+		call.material->bind(shader);
+
+
+		//// 1. Bind the Albedo (Color) Texture to slot 0
+		//GFX::Texture* albedo_tex = call.material->textures[SCN::eTextureChannel::ALBEDO].texture;
+		//if (!albedo_tex) albedo_tex = GFX::Texture::getWhiteTexture(); // fallback
+		//shader->setUniform("u_texture", albedo_tex, 0);
+
+		//// 2. Bind the Normal Map Texture to slot 1 and flag the shader
+		//GFX::Texture* normal_tex = call.material->textures[SCN::eTextureChannel::NORMALMAP].texture;
+		//if (normal_tex) {
+		//	shader->setUniform("u_normal_texture", normal_tex, 1); // Bind normal map to texture unit 1
+		//	shader->setUniform("u_has_normal_map", (int)1);
+		//}
+		//else {
+		//	shader->setUniform("u_has_normal_map", (int)(0));
+		//}
 
 		// Handle two-sided rendering if specified by the material
 		if (call.material->two_sided) glDisable(GL_CULL_FACE);
