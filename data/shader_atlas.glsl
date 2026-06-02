@@ -320,7 +320,7 @@ vec2 ParallaxMapping(vec2 texCoords, vec3 viewDir)
     float numLayers = mix(64.0, 16.0, abs(viewDir.z));
     //calculate the size of each layer
     float layerDepth = 1.0 / numLayers;
-    // depth of current layer
+    //depth of current layer
     float currentLayerDepth = 0.0;
     //the amount to shift the texture coordinates per layer (from vector P)
     vec2 P = (viewDir.xy / max(viewDir.z, 0.1)) * u_height_scale; 
