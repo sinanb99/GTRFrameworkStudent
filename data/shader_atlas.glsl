@@ -13,6 +13,7 @@ deferred quad.vs deferred.fs
 lightvolume basic.vs lightvolume.fs
 ssao quad.vs ssao.fs
 
+
 \pbr_math
 const float PI = 3.14159265359;
 
@@ -265,6 +266,7 @@ in vec3 v_world_position;
 in vec3 v_normal;
 in vec2 v_uv;
 in vec4 v_color;
+uniform vec3 u_camera_position;
 
 uniform vec4 u_color;
 uniform sampler2D u_texture;
@@ -277,6 +279,11 @@ uniform sampler2D u_metallic_roughness_texture;
 uniform int u_has_metallic_roughness_map;
 uniform float u_metallic_factor;
 uniform float u_roughness_factor;
+
+uniform sampler2D u_height_texture;
+uniform bool u_has_height_map;
+uniform float u_height_scale;
+
 
 layout(location = 0) out vec4 out_albedo;
 layout(location = 1) out vec4 out_perturbed_normal;
@@ -305,35 +312,105 @@ vec3 perturbNormal(vec3 N, vec3 WP, vec2 uv, vec3 normal_pixel)
 	return normalize(TBN * normal_pixel);
 }
 
+//returns displaced texture coordinates
+vec2 ParallaxMapping(vec2 texCoords, vec3 viewDir)
+{ 
+      //number of depth layers based on viewing angle
+      //More samples when looking at grazing angle, less samples when looking straigh down
+    float numLayers = mix(64.0, 16.0, abs(viewDir.z));
+    //calculate the size of each layer
+    float layerDepth = 1.0 / numLayers;
+    //depth of current layer
+    float currentLayerDepth = 0.0;
+    //the amount to shift the texture coordinates per layer (from vector P)
+    vec2 P = (viewDir.xy / max(viewDir.z, 0.1)) * u_height_scale; 
+    vec2 deltaTexCoords = P / numLayers;
+
+    vec2  currentTexCoords     = texCoords;
+    float currentDepthMapValue = texture(u_height_texture, currentTexCoords).r;
+  
+    while(currentLayerDepth < currentDepthMapValue)
+    {
+        // shift texture coordinates along direction of P
+        currentTexCoords -= deltaTexCoords;
+        // get depthmap value at current texture coordinates
+        currentDepthMapValue = texture(u_height_texture, currentTexCoords).r;  
+        // get depth of next layer
+        currentLayerDepth += layerDepth;  
+    }
+
+        // get texture coordinates before collision (reverse operations)
+    vec2 prevTexCoords = currentTexCoords + deltaTexCoords;
+
+    // get depth after and before collision for linear interpolation
+    float afterDepth  = currentDepthMapValue - currentLayerDepth;
+    float beforeDepth = texture(u_height_texture, prevTexCoords).r - currentLayerDepth + layerDepth;
+ 
+    // interpolation of texture coordinates
+    float weight = afterDepth / (afterDepth - beforeDepth);
+    vec2 finalTexCoords = prevTexCoords * weight + currentTexCoords * (1.0 - weight);
+
+    return finalTexCoords;  
+    }
+
 void main()
 {
-	vec4 color = u_color * texture(u_texture, v_uv);
+	vec3 N_geo = normalize(v_normal);
+
+    mat3 TBN = cotangent_frame(N_geo, v_world_position, v_uv);
+    vec3 V_world = normalize(u_camera_position - v_world_position);
+    vec3 V_tangent = normalize(transpose(TBN) * V_world);
+
+    vec2 texCoords = v_uv;
+    if (u_has_height_map) {
+        vec2 parallaxUV = ParallaxMapping(v_uv, V_tangent);
+
+        //Dont clamp or discard, fall back to unsifted uv instead
+        if (parallaxUV.x >= 0.0 && parallaxUV.x <= 1.0 &&
+            parallaxUV.y >= 0.0 && parallaxUV.y <= 1.0)
+        {
+            texCoords = parallaxUV;
+        }
+        //else the texCoords stays as v_uv
+    }
+    
+
+    vec4 albedo_sample = texture(u_texture, texCoords);
+    vec3 albedo_color;
+
+    albedo_color = albedo_sample.rgb;
+
+    albedo_color = pow(albedo_sample.rgb, vec3(2.2));
+
+
+	vec4 color =  vec4(albedo_color, albedo_sample.a) * u_color;
+
 	if (color.a < u_alpha_cutoff) discard;
 
-	vec3 N_geo = normalize(v_normal);
 	vec3 N_perturbed = N_geo;
 
 	if(u_has_normal_map != 0)
 	{
-		vec3 normal_pixel = texture(u_normal_texture, v_uv).xyz;
+		vec3 normal_pixel = texture(u_normal_texture, texCoords).xyz;
 		normal_pixel = normal_pixel * 2.0 - 1.0;
-		N_perturbed = perturbNormal(v_normal, v_world_position, v_uv, normal_pixel);
-	}
+		N_perturbed = perturbNormal(v_normal, v_world_position, texCoords, normal_pixel);
 
-	out_albedo = color;
-	out_perturbed_normal = vec4(N_perturbed * 0.5 + 0.5, 1.0);
-	out_geometric_normal = vec4(N_geo * 0.5 + 0.5, 1.0);
+		
+	}
 
 	float ao = 1.0;
     float roughness = u_roughness_factor;
     float metallic = u_metallic_factor;
 
     if (u_has_metallic_roughness_map != 0) {
-        vec3 mr_sample = texture(u_metallic_roughness_texture, v_uv).rgb;
+        vec3 mr_sample = texture(u_metallic_roughness_texture, texCoords).rgb;
         ao = mr_sample.r;         // R: baked ambient occlusion
         roughness = mr_sample.g;  // G: roughness
         metallic = mr_sample.b;   // B: metalness
     }
+
+    roughness = clamp(roughness, 0.05, 1.0);
+    metallic = clamp(metallic, 0.0, 1.0);
 
     out_albedo = vec4(color.rgb, ao); // Store AO in albedo alpha
     out_perturbed_normal = vec4(N_perturbed * 0.5 + 0.5, roughness); // Store Roughness here
@@ -468,13 +545,13 @@ void main() {
         vec3 L;
         float attenuation = 1.0;
 
-        if (u_light_types[i] == 0) { // Point Light
+        if (u_light_types[i] == 1) { // Point Light
             L = u_light_positions[i] - WP;
             float distance = length(L);
             L = normalize(L);
             attenuation = 1.0 / (distance * distance + 0.001);
         } 
-        else if (u_light_types[i] == 1) { // Spot Light
+        else if (u_light_types[i] == 2) { // Spot Light
             L = u_light_positions[i] - WP;
             float distance = length(L);
             L = normalize(L);
@@ -486,7 +563,7 @@ void main() {
                 attenuation = 0.0;
             }
         } 
-        else if (u_light_types[i] == 2) { // Directional Light
+        else if (u_light_types[i] == 3) { // Directional Light
             // FIX 1: Ensure direction vector points FROM the surface TO the light source
             L = normalize(u_light_directions[i] * -1.0);
             attenuation = 1.0; 
@@ -497,7 +574,7 @@ void main() {
         // FIX 2: Relax or remove the geometric normal check for directional lights
         // Some frameworks populate out_geo_normal with unperturbed attributes that flip alignment 
         // on flat background/infinite planes, causing NdotL_geo to evaluate to 0.0 and kill the light.
-        float NdotL_geo = (u_light_types[i] == 2) ? 1.0 : max(dot(N_geo, L), 0.0);
+        float NdotL_geo = (u_light_types[i] == 3) ? 1.0 : max(dot(N_geo, L), 0.0);
 
         if (NdotL > 0.0 && NdotL_geo > 0.0) {
             float shadow_factor = 1.0; 
@@ -528,8 +605,12 @@ void main() {
     // Combine Accumulations
     vec3 final_color = ambient + total_direct_lighting;
 
+    vec3 mapped_color = final_color / (final_color + vec3(1.0));
+
+    mapped_color = pow(mapped_color, vec3(1.0 / 2.2));
+
     // Output Final Color
-    FragColor = vec4(final_color, 1.0);
+    FragColor = vec4(mapped_color, 1.0);
 }
 
 \lightvolume.fs
@@ -883,6 +964,8 @@ void main(){
 FragColor = vec4(0.0, 0.0, 0.0, 1.0);
 }
 
+
+
 \lighting_PBR.fs
 
 #version 330 core
@@ -891,6 +974,7 @@ FragColor = vec4(0.0, 0.0, 0.0, 1.0);
 in vec3 v_position;
 in vec3 v_normal;
 in vec2 v_uv;
+in vec3 v_world_position; // ADD THIS
 
 // Camera and scene variables
 uniform vec3 u_camera_position;
@@ -918,6 +1002,13 @@ uniform vec3 u_light_positions[MAX_LIGHTS];
 uniform vec3 u_light_directions[MAX_LIGHTS];
 uniform vec3 u_light_colors[MAX_LIGHTS];
 uniform float u_light_intensities[MAX_LIGHTS];
+
+//Parallel Occlusion Mapping Uniforms
+uniform sampler2D u_height_texture;
+uniform bool u_has_height_map;
+uniform float u_height_scale;
+
+
 
 // Output
 out vec4 FragColor;
@@ -978,17 +1069,91 @@ mat3 cotangent_frame(vec3 N, vec3 p, vec2 uv) {
     return mat3(T * invmax, B * invmax, N);
 }
 
+//returns displaced texture coordinates
+vec2 ParallaxMapping(vec2 texCoords, vec3 viewDir)
+{ 
+      // number of depth layers
+    float numLayers = mix(64.0, 16.0, abs(viewDir.z));
+    // calculate the size of each layer
+    float layerDepth = 1.0 / numLayers;
+    // depth of current layer
+    float currentLayerDepth = 0.0;
+    // the amount to shift the texture coordinates per layer (from vector P)
+    vec2 P = viewDir.xy * u_height_scale; 
+    vec2 deltaTexCoords = P / numLayers;
+
+    vec2  currentTexCoords     = texCoords;
+    float currentDepthMapValue = texture(u_height_texture, currentTexCoords).r;
+  
+    while(currentLayerDepth < currentDepthMapValue)
+    {
+        // shift texture coordinates along direction of P
+        currentTexCoords -= deltaTexCoords;
+        // get depthmap value at current texture coordinates
+        currentDepthMapValue = texture(u_height_texture, currentTexCoords).r;  
+        // get depth of next layer
+        currentLayerDepth += layerDepth;  
+    }
+
+        // get texture coordinates before collision (reverse operations)
+    vec2 prevTexCoords = currentTexCoords + deltaTexCoords;
+
+    // get depth after and before collision for linear interpolation
+    float afterDepth  = currentDepthMapValue - currentLayerDepth;
+    float beforeDepth = texture(u_height_texture, prevTexCoords).r - currentLayerDepth + layerDepth;
+ 
+    // interpolation of texture coordinates
+    float weight = afterDepth / (afterDepth - beforeDepth);
+    vec2 finalTexCoords = prevTexCoords * weight + currentTexCoords * (1.0 - weight);
+
+    return finalTexCoords;  
+} 
+
+
 void main() {
+
+vec3 N = normalize(v_normal);
+//compute tangent V from cotangent_frame
+mat3 TBN = cotangent_frame(N, v_world_position, v_uv);
+vec3 V_world = normalize(u_camera_position - v_world_position);
+vec3 V_tangent = normalize(transpose(TBN) * V_world);
+
+vec2 texCoords = v_uv;
+//Prevent artifacts by discarding whenever samples outside the texture coordinates range
+if (u_has_height_map) {
+        vec2 parallaxUV = ParallaxMapping(v_uv, V_tangent);
+
+        //Dont clamp or discard, fall back to unsifted uv instead
+        if (parallaxUV.x >= 0.0 && parallaxUV.x <= 1.0 &&
+            parallaxUV.y >= 0.0 && parallaxUV.y <= 1.0)
+        {
+            texCoords = parallaxUV;
+        }
+        //else the texCoords stays as v_uv
+    }
+
+
     // --- Step 1: Resolve Base Material Parameters ---
-    vec4 albedo_sample = u_has_texture ? texture(u_texture, v_uv) : vec4(1.0);
-    vec4 albedo = albedo_sample * u_color;
+    vec4 albedo_sample = u_has_texture ? texture(u_texture, texCoords) : vec4(1.0);
+    
+
+    vec3 albedo_color = albedo_sample.rgb;
+    if (u_has_texture) {
+        // Convert sRGB to Linear space
+        albedo_color = pow(albedo_sample.rgb, vec3(2.2));
+        }
+    else {
+        albedo_color = u_color.rgb;
+    }
+
+    vec4 albedo = vec4(albedo_color, albedo_sample.a * u_color);
     
     float ao = 1.0;
     float roughness = u_roughness_factor;
     float metallic = u_metallic_factor;
     
     if (u_has_metallic_roughness_map) {
-        vec3 mr_sample = texture(u_metallic_roughness_texture, v_uv).rgb;
+        vec3 mr_sample = texture(u_metallic_roughness_texture, texCoords).rgb;
         ao = mr_sample.r;
         roughness = mr_sample.g;
         metallic = mr_sample.b;
@@ -998,14 +1163,12 @@ void main() {
     metallic = clamp(metallic, 0.0, 1.0);
 
     // --- Step 2: Set Up Normal & View Directions ---
-    vec3 N = normalize(v_normal);
     if (u_has_normal_map) {
-        vec3 tangent_normal = texture(u_normal_texture, v_uv).xyz * 2.0 - 1.0;
-        mat3 TBN = cotangent_frame(N, v_position, v_uv);
+        vec3 tangent_normal = texture(u_normal_texture, texCoords).xyz * 2.0 - 1.0;
         N = normalize(TBN * tangent_normal);
     }
     
-    vec3 V = normalize(u_camera_position - v_position);
+    vec3 V = normalize(u_camera_position - v_world_position);
     float NdotV = max(dot(N, V), 0.0);
 
     vec3 F0 = mix(vec3(0.04), albedo.rgb, metallic);
@@ -1017,13 +1180,13 @@ void main() {
         float attenuation = 1.0;
 
         if (u_light_types[i] == 1) { // Point Light (Notice match with your C++ framework types!)
-            L = u_light_positions[i] - v_position;
+            L = u_light_positions[i] - v_world_position;
             float distance = length(L);
             L = normalize(L);
             attenuation = 1.0 / (distance * distance + 0.001);
         } 
         else if (u_light_types[i] == 2) { // Spot Light
-            L = u_light_positions[i] - v_position;
+            L = u_light_positions[i] - v_world_position;
             float distance = length(L);
             L = normalize(L);
             attenuation = 1.0 / (distance * distance + 0.001);
@@ -1155,3 +1318,4 @@ void main() {
     float ao_factor = 1.0 - (occlusion / float(max(samples_checked, 1)));
     FragColor = clamp(ao_factor, 0.0, 1.0);
 }
+
