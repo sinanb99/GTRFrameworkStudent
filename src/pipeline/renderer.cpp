@@ -412,7 +412,7 @@ void Renderer::renderGBuffer(Camera* camera)
 		shader->setUniform("u_has_height_map", has_height);
 		if (has_height) {
 			shader->setUniform("u_height_texture", height_tex, 3);
-			shader->setUniform("u_height_scale", 0.02f);
+			shader->setUniform("u_height_scale", height_scale);
 		}
 
 		// Render the geometry
@@ -928,6 +928,10 @@ void Renderer::showUI()
 
 	ImGui::Checkbox("Front Face Culling", &shadow_front_face_culling);
 	ImGui::SliderInt("Shadow Light Index", &shadow_light_index, 0, 5);
+
+	ImGui::Separator();
+	ImGui::Text("Parallax Occlusion Mapping");
+	ImGui::SliderFloat("Height scale", &height_scale, 0.0001f, 0.06f);
 
 	SCN::Material* mat = nullptr;
 

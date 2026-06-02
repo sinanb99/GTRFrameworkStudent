@@ -315,13 +315,14 @@ vec3 perturbNormal(vec3 N, vec3 WP, vec2 uv, vec3 normal_pixel)
 //returns displaced texture coordinates
 vec2 ParallaxMapping(vec2 texCoords, vec3 viewDir)
 { 
-      // number of depth layers
-    float numLayers = mix(32.0, 8.0, abs(viewDir.z));
-    // calculate the size of each layer
+      //number of depth layers based on viewing angle
+      //More samples when looking at grazing angle, less samples when looking straigh down
+    float numLayers = mix(64.0, 16.0, abs(viewDir.z));
+    //calculate the size of each layer
     float layerDepth = 1.0 / numLayers;
     // depth of current layer
     float currentLayerDepth = 0.0;
-    // the amount to shift the texture coordinates per layer (from vector P)
+    //the amount to shift the texture coordinates per layer (from vector P)
     vec2 P = (viewDir.xy / max(viewDir.z, 0.1)) * u_height_scale; 
     vec2 deltaTexCoords = P / numLayers;
 
@@ -1057,7 +1058,7 @@ mat3 cotangent_frame(vec3 N, vec3 p, vec2 uv) {
 vec2 ParallaxMapping(vec2 texCoords, vec3 viewDir)
 { 
       // number of depth layers
-    const float numLayers = 10;
+    float numLayers = mix(64.0, 16.0, abs(viewDir.z));
     // calculate the size of each layer
     float layerDepth = 1.0 / numLayers;
     // depth of current layer

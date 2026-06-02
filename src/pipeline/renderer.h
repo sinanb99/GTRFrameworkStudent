@@ -69,7 +69,7 @@ namespace SCN {
 		float shadow_bias = 0.001f;
 		int shadow_light_index = 0;
 		bool shadow_front_face_culling = true;
-
+		float height_scale = 0.02;
 		GFX::FBO* shadow_fbos[4];
 
 		// Array to store the view-projection matrix for each light
